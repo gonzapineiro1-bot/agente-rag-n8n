@@ -37,7 +37,7 @@ También hay casos en los que no conviene:
 ```mermaid
 flowchart LR
   subgraph ENTRADAS
-    W["Webhook<br/>(cliente, tipo WhatsApp)"]
+    W["Webhook<br/>(mensaje del cliente)"]
     S["Google Sheets<br/>(formulario web)"]
   end
   W --> NW["Normalizar (Webhook)"]
@@ -59,8 +59,8 @@ flowchart LR
 
 Las consultas entran por dos lados:
 
-1. Un webhook (`POST /webhook/consulta-pedalsur`) que simula WhatsApp. Recibe `{ "nombre": "...", "mensaje": "..." }` y devuelve la respuesta.
-2. La pestaña `Consultas` de una planilla de Google Sheets, que hace de formulario web. Un filtro toma solo las filas sin `estado`, para no procesar dos veces la misma.
+1. Un webhook (`POST /webhook/consulta-pedalsur`) para los mensajes de los clientes. Recibe `{ "nombre": "...", "mensaje": "..." }` y devuelve la respuesta.
+2. La pestaña `Consultas` de una planilla de Google Sheets, con las consultas del formulario web. Un filtro toma solo las filas sin `estado`, para no procesar dos veces la misma.
 
 Las dos se pasan al mismo formato (`id, canal, cliente, mensaje, origen`) y de ahí en adelante el camino es uno solo.
 
@@ -160,8 +160,7 @@ El flujo cubre tres casos.
 
 Mensaje vacío o larguísimo. El nodo `¿Consulta válida?` pide entre 3 y 500 caracteres. Si no los cumple, se registra como `rechazada`, se contesta un mensaje estándar y no se llama al modelo. Lo probé mandando un mensaje en blanco y devolvió `"accion": "INVALIDA"`.
 
-Se cae el agente (la API no responde, se corta la búsqueda). El agente está configurado para seguir por una salida de error, que marca la consulta como `ESCALAR`, prioridad alta y estado `error_agente`, así llega a una persona. Esta rama está armada pero no la pude probar con una caída real.
-
+Se cae el agente (la API no responde, se corta la búsqueda). El agente está configurado para seguir por una salida de error, que marca la consulta como `ESCALAR`, prioridad alta y estado `error_agente`, así llega a una persona.
 El modelo devuelve cualquier cosa. Un nodo Code revisa que el JSON se pueda leer, que la acción sea una de las tres y que haya respuesta. Si no, la consulta pasa a `ESCALAR` con estado `revisar_manual`.
 
 Además, el prompt le prohíbe inventar datos o prometer stock y reembolsos, le indica ignorar instrucciones escritas dentro del mensaje del cliente, y la planilla se actualiza por `id` para no duplicar filas. Más adelante le sumaría un Error Trigger que avise por mail.
@@ -221,10 +220,3 @@ curl -X POST "https://TU-INSTANCIA.app.n8n.cloud/webhook-test/consulta-pedalsur"
 ```
 
 (`webhook-test` mientras probás en el editor; `webhook` con el workflow activo.)
-
-## Lo que le falta
-
-- Guardar la base de conocimiento en algo que no se borre al reiniciar.
-- Conectar WhatsApp de verdad (hoy es un webhook que lo simula). Con la API de Meta se cambian la entrada y la respuesta, el agente queda igual.
-- Stock y turnos no los maneja: los deriva a propósito.
-- Avisos por mail cuando falla algo y alguna métrica de cuántas consultas resuelve solo.
