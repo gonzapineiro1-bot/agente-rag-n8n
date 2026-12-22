@@ -166,7 +166,7 @@ Se utiliza `gpt-4o-mini` en la nube.
 
 | Criterio | Justificación |
 |---|---|
-| Costo | Unos 1.600 tokens por consulta, menos de US$ 1 cada mil. Mantener un equipo encendido sería más caro a este volumen |
+| Costo | Entre 1.600 y 2.700 tokens por consulta, menos de US$ 1 cada mil. Mantener un equipo encendido sería más caro a este volumen |
 | Privacidad | Datos públicos del negocio y mensajes con nombre y consulta, sin pagos ni documentos sensibles |
 | Dependencia | Depende de OpenAI y n8n Cloud; ante una falla, la consulta se deriva, y cambiar de modelo implica cambiar un nodo |
 | Latencia | Aprox. 1,3 s el modelo y 3 a 4 s el flujo completo |
@@ -217,11 +217,11 @@ Respuesta:
 Ejecución desde Google Sheets:
 ![Canvas con ejecución desde Google Sheets](capturas/01-canvas-completo-ejecucion-sheets.jpg)
 
-Ejecución desde el webhook (rama de validación):
+Ejecución desde el webhook, con el workflow activo:
 ![Canvas con ejecución desde el Webhook](capturas/02-canvas-completo-ejecucion-webhook.jpg)
 
-Detalle del flujo principal:
-![Detalle del canvas](capturas/03-canvas-detalle-zoom.jpg)
+Respuesta del agente en esa ejecución:
+![Salida del agente en los registros](capturas/03-canvas-detalle-zoom.jpg)
 
 Resultados en la planilla:
 ![Resultados en Google Sheets](capturas/04-resultados-google-sheets.jpg)
