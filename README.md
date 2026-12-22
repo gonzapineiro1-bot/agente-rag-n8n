@@ -1,38 +1,56 @@
-# Pedal Sur: un agente que atiende consultas en n8n
+# Agente de atención al cliente con RAG en n8n
 
-Este es mi proyecto final del curso de automatización con n8n e IA. Armé un asistente para un taller de bicicletas que recibe consultas de clientes, busca la respuesta en las preguntas frecuentes del local y decide si la contesta, se la pasa a una persona o la descarta.
+Proyecto final del curso de automatización con n8n e IA. El sistema recibe consultas de clientes de un taller de bicicletas, busca la respuesta en su documento de preguntas frecuentes y decide si responderla, derivarla a una persona o descartarla.
 
-Pedal Sur no existe: lo inventé para el ejercicio, así que los precios, teléfonos y consultas de prueba también son inventados.
+"Pedal Sur" es un negocio ficticio creado para este ejercicio; los precios, teléfonos y consultas de prueba son inventados.
 
-En el repo están el workflow exportado (`workflow-agente-rag.json`, sin claves), este README y la carpeta `capturas/`.
+## Contenido
 
-## El problema y lo que se ahorra
-
-En un taller así, alguien lee cada mensaje de WhatsApp y del formulario web, busca el dato, contesta y ve si hay que derivarlo. Casi siempre preguntan lo mismo (horarios, precios, pagos, garantía), pero cada tanto cae un reclamo que necesita a una persona.
-
-Para estimar el ahorro supuse esto:
-
-| | |
+| Archivo | Descripción |
 |---|---|
-| Consultas | 15 por día, 26 días al mes (unas 390) |
-| Tiempo a mano | 3 minutos cada una, casi 20 horas al mes |
-| Lo que resuelve solo el agente | alrededor del 60 % |
-| Lo que pasa a una persona | alrededor del 25 % (reclamos, stock, turnos), ya clasificado |
-| Tiempo con el agente | unas 7 horas al mes, contando 2 de revisión |
-| Ahorro | unas 12 horas al mes, unos US$ 60 si la hora vale US$ 5 |
+| `workflow-agente-rag.json` | Workflow de n8n exportado, sin claves |
+| `README.md` | Documentación |
+| `capturas/` | Canvas y ejecuciones de prueba |
 
-Del lado de los costos, el plan Starter de n8n Cloud sale cerca de EUR 24 (US$ 26) y el modelo más los embeddings menos de US$ 1 al mes. Armarlo me lo imagino en unas 12 horas (US$ 60). Quedan unos US$ 35 de ahorro neto por mes y la inversión se recupera en unos dos meses. No es una fortuna, pero son 12 horas que se pueden usar en el taller. Con n8n instalado en un servidor propio el costo mensual bajaría casi al de los tokens.
+## 1. Caso de negocio y ROI
 
-Son cuentas estimadas, no medidas en un negocio real. Lo bueno de automatizar es que el doble de consultas no significa el doble de horas, y que responde en segundos a cualquier hora.
+### Proceso actual
 
-También hay casos en los que no conviene:
+Una persona del taller lee cada consulta recibida por WhatsApp y por el formulario web, busca la información, responde y evalúa si debe derivarla. La mayoría son repetitivas (horarios, precios, pagos, garantía); los reclamos requieren criterio humano.
 
-- Con pocas consultas. Por debajo de unas 110 resueltas al mes, el ahorro no paga el plan.
-- Si casi todo son reclamos o casos raros, el agente deriva casi todo.
-- Si equivocarse sale muy caro (salud, temas legales, plata), hay que dejar siempre a alguien revisando.
-- Si nadie actualiza el documento de preguntas frecuentes, las respuestas quedan viejas.
+### Estimación de ahorro
 
-## Cómo funciona
+| Variable | Supuesto |
+|---|---|
+| Volumen | 15 consultas por día, 26 días al mes (390 mensuales) |
+| Tiempo manual por consulta | 3 minutos |
+| Tiempo manual total | 19,5 horas al mes |
+| Resolución automática | 60 % |
+| Derivación a una persona | 25 % (reclamos, stock, turnos) |
+| Tiempo con automatización | 7 horas al mes, incluidas 2 de revisión |
+| Ahorro de tiempo | 12 horas al mes |
+| Ahorro económico | US$ 60 al mes, a US$ 5 la hora |
+
+### Costos y retorno
+
+| Concepto | Costo estimado |
+|---|---|
+| n8n Cloud, plan Starter | EUR 24 al mes (aprox. US$ 26) |
+| Modelo y embeddings | Menos de US$ 1 al mes |
+| Implementación (única vez) | 12 horas, aprox. US$ 60 |
+
+El ahorro neto es de aproximadamente US$ 35 al mes y la inversión se recupera en unos dos meses. Con n8n autoalojado, el costo mensual se reduce prácticamente al consumo del modelo. Los valores son estimaciones, no mediciones sobre un negocio real.
+
+A diferencia del proceso manual, el costo no crece en proporción al volumen de consultas, y las respuestas se entregan en segundos a cualquier hora.
+
+### Límites del retorno
+
+- Volumen bajo: por debajo de unas 110 consultas resueltas al mes, el ahorro no cubre el plan.
+- Consultas poco repetitivas: si predominan los casos particulares, casi todo se deriva.
+- Alto costo de error (salud, temas legales, dinero): se requiere supervisión humana permanente.
+- Documentación desactualizada: la calidad de las respuestas depende del documento base.
+
+## 2. Arquitectura
 
 ```mermaid
 flowchart LR
@@ -57,42 +75,42 @@ flowchart LR
   O -- "sí" --> R["Responder al webhook"]
 ```
 
-Las consultas entran por dos lados:
+El flujo tiene dos fuentes de entrada:
 
-1. Un webhook (`POST /webhook/consulta-pedalsur`) para los mensajes de los clientes. Recibe `{ "nombre": "...", "mensaje": "..." }` y devuelve la respuesta.
-2. La pestaña `Consultas` de una planilla de Google Sheets, con las consultas del formulario web. Un filtro toma solo las filas sin `estado`, para no procesar dos veces la misma.
+1. Webhook (`POST /webhook/consulta-pedalsur`): recibe `{ "nombre": "...", "mensaje": "..." }` y devuelve la respuesta.
+2. Google Sheets (pestaña `Consultas`): consultas del formulario web. Un filtro procesa únicamente las filas sin `estado`.
 
-Las dos se pasan al mismo formato (`id, canal, cliente, mensaje, origen`) y de ahí en adelante el camino es uno solo.
+Ambas se normalizan al mismo formato (`id, canal, cliente, mensaje, origen`) y comparten el resto del flujo.
 
-| Nodo | Para qué está |
+| Nodo | Función |
 |---|---|
-| Webhook - Consulta de cliente | Primera entrada |
-| Procesar hoja (manual) + Leer consultas | Segunda entrada |
-| Solo consultas sin procesar | Evita repetir filas y gastar llamadas al modelo |
-| Normalizar (Webhook / Sheets) | Deja los dos orígenes con la misma forma |
-| ¿Consulta válida? | Frena mensajes vacíos o de más de 500 caracteres |
-| Consulta inválida | Arma la respuesta para lo rechazado |
-| Agente de atención Pedal Sur | Busca la información y decide |
-| Fallback: agente falló | Si el agente falla, deriva a una persona |
-| Validar decisión del agente | Revisa que lo que devolvió el modelo tenga sentido |
-| Registrar consulta | Guarda la decisión en la planilla, sin duplicar |
-| ¿Escalar a una persona? + Cola de escalamiento | Anota en otra pestaña lo que tiene que ver alguien |
-| ¿Vino por webhook? + Responder al webhook | Contesta en el momento a quien escribió |
+| Webhook - Consulta de cliente | Entrada de mensajes |
+| Procesar hoja (manual) + Leer consultas | Entrada desde la planilla |
+| Solo consultas sin procesar | Evita reprocesos y llamadas innecesarias al modelo |
+| Normalizar (Webhook / Sheets) | Unifica el formato de ambos orígenes |
+| ¿Consulta válida? | Valida la longitud del mensaje |
+| Consulta inválida | Genera la respuesta de rechazo |
+| Agente de atención Pedal Sur | Consulta la base de conocimiento y decide |
+| Fallback: agente falló | Deriva a una persona ante un error del agente |
+| Validar decisión del agente | Verifica la salida del modelo |
+| Registrar consulta | Guarda la decisión, sin duplicados |
+| ¿Escalar a una persona? + Cola de escalamiento | Registra los casos derivados |
+| ¿Vino por webhook? + Responder al webhook | Devuelve la respuesta al cliente |
 
-Aparte hay una rama que corro a mano para cargar o actualizar la base de conocimiento, y unas notas en el canvas que marcan cada zona.
+Una rama adicional, de ejecución manual, carga y actualiza la base de conocimiento.
 
-## Por qué un agente con RAG y no un nodo de IA común
+## 3. Por qué un AI Agent con RAG
 
-Un nodo de IA simple recibe un texto y devuelve otro. Acá necesitaba algo más:
+Un nodo de IA simple transforma un texto en otro. Este caso requiere:
 
-- Que busque antes de contestar. El agente usa la herramienta `buscar_documentos` y responde solo con lo que encuentra. La otra opción era pegarle el documento entero en cada llamada, y eso deja de servir cuando el documento crece.
-- Que decida. Elige entre `RESPONDER`, `ESCALAR` y `FUERA_DE_ALCANCE`, pone categoría y prioridad, y según eso el flujo toma un camino u otro.
-- Que la decisión dependa de lo que encontró. Si la respuesta no está en el documento, deriva.
-- Que entienda el mensaje. Un buscador por palabras clave no se da cuenta de que "los frenos hacen ruido y quiero mi plata" es un reclamo urgente.
+- Búsqueda previa: el agente usa la herramienta `buscar_documentos` y responde solo con lo recuperado, sin enviar el documento completo en cada llamada.
+- Decisión: elige entre `RESPONDER`, `ESCALAR` y `FUERA_DE_ALCANCE`, asigna categoría y prioridad, y con eso define el camino del flujo.
+- Dependencia del contexto: si la respuesta no está en el documento, deriva la consulta.
+- Comprensión del mensaje: reconoce como reclamo prioritario casos que un buscador por palabras clave no identificaría.
 
-Hoy tiene una sola herramienta, pero se le pueden sumar otras (por ejemplo, consultar stock) sin rehacer el flujo.
+El diseño permite agregar otras herramientas, como una consulta de stock, sin rehacer el flujo.
 
-### System prompt completo
+### System prompt
 
 ```text
 # ROL
@@ -128,60 +146,63 @@ Respondé ÚNICAMENTE con un JSON válido, sin texto antes ni después y sin mar
 Prioridad "alta": reclamos, enojo o riesgo de seguridad. "media": consultas que apuntan a una compra o un turno. "baja": consultas informativas.
 ```
 
-En cada ejecución, el mensaje que recibe el agente lleva el canal, el cliente y la consulta entre las etiquetas `<consulta>…</consulta>`.
+El mensaje de usuario incluye el canal, el cliente y la consulta entre las etiquetas `<consulta>…</consulta>`.
 
-## La base de conocimiento
+## 4. Base de conocimiento y Vector Store
 
-El documento tiene las preguntas frecuentes del taller: horarios, precios, turnos, garantía, pagos, envíos y reclamos. Para cargarlo:
+El documento base reúne horarios, precios, turnos, garantía, pagos, envíos y reclamos.
 
-1. Se parte en fragmentos de 400 caracteres con 60 de solapamiento, para no cortar ideas por la mitad. Quedan 5.
-2. Cada fragmento se convierte en un vector con `text-embedding-3-small` de OpenAI, el mismo modelo que se usa después para buscar.
-3. Se guardan en la Simple Vector Store de n8n (clave `pedalsur_final`), que se limpia antes de cada carga para no duplicar.
+| Etapa | Configuración |
+|---|---|
+| Fragmentación | 400 caracteres con 60 de solapamiento (5 fragmentos) |
+| Embeddings | OpenAI `text-embedding-3-small`, para indexar y consultar |
+| Almacenamiento | Simple Vector Store, clave `pedalsur_final`, se limpia antes de cada carga |
+| Recuperación | Herramienta del agente, `topK = 4` |
 
-El agente la consulta como herramienta y trae los 4 fragmentos más parecidos a la pregunta.
+Se eligió la Simple Vector Store porque no requiere cuentas ni infraestructura y permite importar y probar el workflow.
+## 5. Elección del modelo: nube o local
 
-Usé la Simple Vector Store porque no pide cuentas ni infraestructura y cualquiera puede importar el workflow y probarlo. La contra es que vive en memoria: si n8n se reinicia, hay que volver a cargarla. Para un negocio real pondría Supabase con pgvector, que en n8n es cambiar ese nodo.
+Se utiliza `gpt-4o-mini` en la nube.
 
-## Modelo: en la nube o local
+| Criterio | Justificación |
+|---|---|
+| Costo | Unos 1.600 tokens por consulta, menos de US$ 1 cada mil. Mantener un equipo encendido sería más caro a este volumen |
+| Privacidad | Datos públicos del negocio y mensajes con nombre y consulta, sin pagos ni documentos sensibles |
+| Dependencia | Depende de OpenAI y n8n Cloud; ante una falla, la consulta se deriva, y cambiar de modelo implica cambiar un nodo |
+| Latencia | Aprox. 1,3 s el modelo y 3 a 4 s el flujo completo |
+| Integración | n8n Cloud no accede a un Ollama local sin un túnel |
 
-Me quedé con la nube (`gpt-4o-mini`). Estas son las razones:
+La alternativa local sería n8n autoalojado con Ollama: `llama3.2:3b` o `qwen2.5:7b` para el agente y `nomic-embed-text` para embeddings. Sería la opción indicada con datos confidenciales.
 
-- Costo. Cada consulta usó unos 1.600 tokens en las pruebas, menos de US$ 1 cada mil consultas. Tener una máquina prendida todo el día para un modelo local saldría más caro con este volumen.
-- Privacidad. Se manejan datos públicos del negocio y mensajes con nombre y consulta, sin pagos ni documentos sensibles. Con datos de salud o financieros elegiría local.
-- Dependencia del proveedor. Es el punto flojo, porque dependo de OpenAI y de n8n Cloud. Si falla el modelo, la consulta se deriva a una persona, y cambiar de modelo es cambiar un nodo.
-- Velocidad. El modelo contestó en alrededor de 1,3 segundos y todo el flujo en 3 o 4.
-- Integración. n8n Cloud no llega a un Ollama corriendo en mi PC sin armar un túnel.
+## 6. Manejo de errores
 
-Si fuera local, usaría n8n propio con Ollama: `llama3.2:3b` (o `qwen2.5:7b` con 8 GB de RAM libres) para el agente y `nomic-embed-text` para los embeddings.
+| Caso | Control | Resultado |
+|---|---|---|
+| Mensaje vacío o demasiado largo | `¿Consulta válida?` exige entre 3 y 500 caracteres | Se registra como `rechazada` sin llamar al modelo |
+| Falla del agente (API o búsqueda) | Salida de error del nodo | `ESCALAR`, prioridad alta, estado `error_agente` |
+| Salida inválida del modelo | Nodo Code que valida JSON, acción y respuesta | `ESCALAR`, estado `revisar_manual` |
 
-## Qué pasa cuando algo sale mal
+El prompt, además, prohíbe inventar datos o prometer stock y reembolsos, e ignora instrucciones incluidas en el mensaje del cliente. La planilla se actualiza por `id` para evitar duplicados.
 
-El flujo cubre tres casos.
+## 7. Pruebas
 
-Mensaje vacío o larguísimo. El nodo `¿Consulta válida?` pide entre 3 y 500 caracteres. Si no los cumple, se registra como `rechazada`, se contesta un mensaje estándar y no se llama al modelo. Lo probé mandando un mensaje en blanco y devolvió `"accion": "INVALIDA"`.
+Consultas desde Google Sheets:
 
-Se cae el agente (la API no responde, se corta la búsqueda). El agente está configurado para seguir por una salida de error, que marca la consulta como `ESCALAR`, prioridad alta y estado `error_agente`, así llega a una persona.
-El modelo devuelve cualquier cosa. Un nodo Code revisa que el JSON se pueda leer, que la acción sea una de las tres y que haya respuesta. Si no, la consulta pasa a `ESCALAR` con estado `revisar_manual`.
-
-Además, el prompt le prohíbe inventar datos o prometer stock y reembolsos, le indica ignorar instrucciones escritas dentro del mensaje del cliente, y la planilla se actualiza por `id` para no duplicar filas. Más adelante le sumaría un Error Trigger que avise por mail.
-
-## Pruebas
-
-Tres consultas desde la planilla:
-
-| Consulta | Qué decidió |
+| Consulta | Resultado |
 |---|---|
 | "Cuánto sale el service completo y cuánto demora" | `RESPONDER`: $45.000 y 48 horas |
-| "Los frenos hacen ruido, quiero un reembolso" | `ESCALAR`, reclamo de prioridad alta, anotado en `Escalamientos` |
+| "Los frenos hacen ruido, quiero un reembolso" | `ESCALAR`: reclamo de prioridad alta, registrado en `Escalamientos` |
 | "Código de descuento para comprar zapatillas" | `FUERA_DE_ALCANCE` |
 
-Y una por webhook:
+Un envío al webhook con un mensaje en blanco devolvió `"accion": "INVALIDA"`.
+
+Consulta enviada por webhook:
 
 ```json
 { "nombre": "Laura Gomez", "mensaje": "Hola! Aceptan tarjeta de credito en cuotas y tienen garantia en los services?" }
 ```
 
-La respuesta:
+Respuesta:
 
 ```json
 {
@@ -193,23 +214,23 @@ La respuesta:
 
 ### Capturas
 
-Canvas con la ejecución desde Google Sheets:
+Ejecución desde Google Sheets:
 ![Canvas con ejecución desde Google Sheets](capturas/01-canvas-completo-ejecucion-sheets.jpg)
 
-Canvas con la ejecución desde el webhook, por la rama de validación:
+Ejecución desde el webhook (rama de validación):
 ![Canvas con ejecución desde el Webhook](capturas/02-canvas-completo-ejecucion-webhook.jpg)
 
 Detalle del flujo principal:
 ![Detalle del canvas](capturas/03-canvas-detalle-zoom.jpg)
 
-Lo que escribió el agente en la planilla:
+Resultados en la planilla:
 ![Resultados en Google Sheets](capturas/04-resultados-google-sheets.jpg)
 
-## Cómo probarlo
+## 8. Instalación y prueba
 
-1. En n8n, `Import from file` con `workflow-agente-rag.json`.
-2. Cargar las credenciales de OpenAI (en n8n Cloud sirven los Gateway credits) y de Google Sheets. El archivo no trae claves.
-3. Crear una planilla con las pestañas `Consultas` (`id, canal, cliente, mensaje, estado, accion, categoria, prioridad, respuesta, procesado_en`) y `Escalamientos` (`id, cliente, mensaje, motivo, fecha`), y elegirla en los tres nodos de Google Sheets.
+1. Importar `workflow-agente-rag.json` en n8n (`Import from file`).
+2. Configurar las credenciales de OpenAI (en n8n Cloud sirven los Gateway credits) y Google Sheets.
+3. Crear una planilla con las pestañas `Consultas` (`id, canal, cliente, mensaje, estado, accion, categoria, prioridad, respuesta, procesado_en`) y `Escalamientos` (`id, cliente, mensaje, motivo, fecha`), y seleccionarla en los tres nodos de Google Sheets.
 4. Ejecutar "Cargar base de conocimiento".
 5. Probar con `Procesar hoja (manual)` o por webhook:
 
@@ -219,4 +240,4 @@ curl -X POST "https://TU-INSTANCIA.app.n8n.cloud/webhook-test/consulta-pedalsur"
   -d '{"nombre":"Laura","mensaje":"A qué hora abren los sábados?"}'
 ```
 
-(`webhook-test` mientras probás en el editor; `webhook` con el workflow activo.)
+Usar `webhook-test` al probar en el editor y `webhook` con el workflow activo.
